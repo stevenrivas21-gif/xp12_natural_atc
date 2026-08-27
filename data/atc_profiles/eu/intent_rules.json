@@ -166,7 +166,13 @@
       "any": ["negative contact", "no contact"]
     },
 
-    { "intent": "SELF_ANNOUNCE", "confidence": 0.90, "any": ["traffic"] },
+    {
+      "_note": "'none' excludes traffic-advisory reply phrasing so a bare 'traffic' inside e.g. 'traffic, looking' isn't claimed here ahead of TRAFFIC_LOOKING (see rule near end of list) — those are guarded separately by is_towered above via the SELF_ANNOUNCE/is_towered adjustment.",
+      "intent": "SELF_ANNOUNCE",
+      "confidence": 0.90,
+      "any": ["traffic"],
+      "none": ["looking", "in sight", "negative contact"]
+    },
 
     {
       "_note": "IFR holding-point position report. Covers both bare 'holding point' (en-route to Tower) and the combined IFR departure call 'holding point runway X, ready for departure IFR to Y'. 'ready' is blocked only when 'ifr' is absent — this allows the full IFR pilot phraseology while still preventing VFR READY_FOR_DEPARTURE from matching here.",
@@ -492,7 +498,7 @@
     {
       "_note": "Last-resort fallback for traffic-advisory replies. Single keyword 'looking' is ambiguous, so confidence is low and it appears at the very end of the rule list.",
       "intent": "TRAFFIC_LOOKING",
-      "confidence": 0.70,
+      "confidence": 0.60,
       "any": ["looking"]
     }
   ],
