@@ -7,7 +7,7 @@ OS := $(shell uname -s)
 ifeq ($(OS),Darwin)
     XPLANE_ROOT ?= /Users/robertw/X-Plane 12
     PLUGIN_ARCH_DIR := mac_x64
-    PLUGIN_DIR := $(XPLANE_ROOT)/Resources/available plugins/xp_wellys_atc
+    PLUGIN_DIR := $(XPLANE_ROOT)/Resources/plugins/xp_wellys_atc
 else
     XPLANE_ROOT ?= $(HOME)/X-Plane 12
     PLUGIN_ARCH_DIR := lin_x64
