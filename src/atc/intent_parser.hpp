@@ -89,6 +89,13 @@ const char *intent_name(PilotIntent intent);
 const char *intent_template_key(PilotIntent intent);
 PilotIntent intent_from_key(const std::string &key);
 
+// True for the INITIAL_CALL_* family -- transmissions where the pilot is
+// making (or re-making) first contact with a controller and is expected
+// to state their callsign. Used by atc_state_machine to gate whether a
+// response may address the pilot by name: see session_callsign() and the
+// callsign-precondition guard in flows/ground_operations.cpp.
+bool is_checkin_intent(PilotIntent intent);
+
 } // namespace intent_parser
 
 #endif // INTENT_PARSER_HPP

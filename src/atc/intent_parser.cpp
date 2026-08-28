@@ -667,6 +667,21 @@ const char *intent_template_key(PilotIntent intent) {
   }
 }
 
+bool is_checkin_intent(PilotIntent intent) {
+  switch (intent) {
+  case PilotIntent::INITIAL_CALL:
+  case PilotIntent::INITIAL_CALL_GROUND:
+  case PilotIntent::INITIAL_CALL_TOWER:
+  case PilotIntent::INITIAL_CALL_INBOUND:
+  case PilotIntent::INITIAL_CALL_INBOUND_VRP:
+  case PilotIntent::INITIAL_CALL_APPROACH:
+  case PilotIntent::INITIAL_CALL_CENTER:
+    return true;
+  default:
+    return false;
+  }
+}
+
 PilotIntent intent_from_key(const std::string &key) {
   static const std::unordered_map<std::string, PilotIntent> kMap = {
       {"RADIO_CHECK", PilotIntent::RADIO_CHECK},

@@ -128,6 +128,18 @@ bool check_squawk_at_holding_point(const PilotMessage &msg,
 bool check_sid_visibility(const PilotMessage &msg, const XPlaneContext &ctx,
                           ATCResponse &resp);
 
+// Fires on any INITIAL_CALL_* intent when neither this transmission nor
+// an earlier one this session has supplied a callsign -- i.e. no
+// controller has ever heard who is calling. Responds with a generic
+// "say your callsign" challenge instead of the normal check-in
+// response, and keeps state unchanged so the pilot must retry. See the
+// callsign-context audit this guard closes: settings::pilot_callsign()
+// was previously used as an always-available fallback with no gate at
+// all, so ATC would address the pilot correctly even when they never
+// stated -- or the parser never extracted -- a callsign.
+bool check_callsign_precondition(const PilotMessage &msg,
+                                 const XPlaneContext &ctx, ATCResponse &resp);
+
 } // namespace ground_ops
 
 #endif // ATC_FLOWS_GROUND_OPERATIONS_HPP

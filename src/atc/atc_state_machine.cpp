@@ -855,9 +855,17 @@ apply_post_transition_hooks(const intent_parser::PilotMessage &msg,
   // Lock pilot callsign on first transition out of IDLE. Captures
   // whatever the parser extracted from the initial-call utterance,
   // when the pilot still speaks deliberately. Held until the dialog
-  // returns to IDLE so a mid-session mishear cannot overwrite it.
-  if (g_state.session_callsign_.empty() && !msg.callsign.empty() &&
-      resp.next_state != ATCState::IDLE) {
+  // returns to IDLE so a mid-session mishear cannot overwrite it --
+  // EXCEPT on a fresh check-in intent (INITIAL_CALL_* family): a new
+  // controller (Tower, Departure, Approach, Center) hearing the pilot
+  // state their callsign again is exactly the moment the locked value
+  // should be allowed to refresh, since it was genuinely re-derived
+  // from what the pilot just said to THAT controller. A non-check-in
+  // intent can never overwrite the lock, so the mid-session-mishear
+  // protection the original comment describes is unchanged for those.
+  if (!msg.callsign.empty() && resp.next_state != ATCState::IDLE &&
+      (g_state.session_callsign_.empty() ||
+       intent_parser::is_checkin_intent(msg.intent))) {
     bump_gen();
     g_state.session_callsign_ = msg.callsign;
     logging::info("Session callsign locked: %s", msg.callsign.c_str());
@@ -1013,6 +1021,9 @@ ATCResponse process(const intent_parser::PilotMessage &msg_in,
     return resp;
 
   if (ground_ops::check_squawk_at_holding_point(msg, ctx, resp))
+    return resp;
+
+  if (ground_ops::check_callsign_precondition(msg, ctx, resp))
     return resp;
 
   // Template-based response lookup. IFR flows may redirect the state key

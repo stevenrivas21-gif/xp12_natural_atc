@@ -315,14 +315,6 @@ std::map<std::string, std::string> build_vars(const PilotMessage &msg,
     tower_handoff_phrase = ", contact Tower on " + format_freq(tower_freq);
   }
 
-  // Aircraft type for the VFR initial-call hint, rendered as an optional
-  // ", DV20" fragment: empty when X-Plane's acf_ICAO DataRef hasn't been
-  // populated yet (cold-start race, payware liveries with empty ICAO),
-  // a leading comma + space when set so the template stays readable.
-  std::string aircraft_type_phrase;
-  if (!ctx.aircraft_icao.empty())
-    aircraft_type_phrase = ", " + ctx.aircraft_icao;
-
   return {
       {"current_altitude", [&]() -> std::string {
         // Always feet — this variable is used at initial Approach/Departure
@@ -344,8 +336,6 @@ std::map<std::string, std::string> build_vars(const PilotMessage &msg,
       {"tower_frequency", format_freq(tower_freq)},
       {"ground_frequency", format_freq(ground_freq)},
       {"taxi_controller", taxi_controller},
-      {"aircraft_type", ctx.aircraft_icao},
-      {"aircraft_type_phrase", aircraft_type_phrase},
       {"position", extract_position(msg, ctx)},
       {"pattern_direction",
        [&]() {
@@ -1272,6 +1262,21 @@ bool check_sid_visibility(const PilotMessage &msg, const XPlaneContext &ctx,
   resp.next_state = ATCState::IDLE;
   logging::info("LFLP RW04 westbound clearance blocked: visibility %.0f m (< 5000 m)",
                 ctx.visibility_m);
+  return true;
+}
+
+bool check_callsign_precondition(const PilotMessage &msg,
+                                 const XPlaneContext & /*ctx*/,
+                                 ATCResponse &resp) {
+  if (!intent_parser::is_checkin_intent(msg.intent))
+    return false;
+  if (!msg.callsign.empty() || !internal::session_callsign_ref().empty())
+    return false; // this transmission or an earlier one already supplied one
+
+  resp.text = "Station calling, say your callsign.";
+  resp.next_state = internal::get_state_ref(); // no advance -- pilot must retry
+  resp.requires_readback = false;
+  logging::info("Callsign precondition: no callsign heard, challenging");
   return true;
 }
 
