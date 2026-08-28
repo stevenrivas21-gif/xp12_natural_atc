@@ -1,3 +1,5 @@
 build/
 models/
 test_audio/*.aiff
+test_audio/user/
+alaska_test.wav
