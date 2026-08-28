@@ -150,3 +150,35 @@ TEST_CASE("callsign_precondition: non-check-in intent cannot hijack the lock",
   atc_state_machine::process(msg2, ctx, 110.0);
   REQUIRE(atc_state_machine::session_callsign() == msg1.callsign);
 }
+
+TEST_CASE("callsign_precondition: unintelligible transmission (UNKNOWN "
+          "intent) does not address the pilot by their configured callsign",
+          "[callsign_precondition]") {
+  // Regression test for the gap the original fix missed: an unparseable
+  // transmission ("meow", static, off-topic noise) classifies as
+  // PilotIntent::UNKNOWN, not one of the INITIAL_CALL_* intents --
+  // check_callsign_precondition() never runs for it, so it falls all
+  // the way through to atc_templates.cpp's built-in "Say again,
+  // {callsign}." fallback. That fallback's {callsign} still went
+  // through settings::pilot_callsign() before this fix, so ATC greeted
+  // the pilot by their real name in response to pure noise.
+  atc_state_machine::init();
+  prime();
+  auto ctx = towered_ground_ctx();
+
+  intent_parser::PilotMessage msg;
+  msg.intent = intent_parser::PilotIntent::UNKNOWN;
+  msg.raw_transcript = "meow";
+  msg.confidence = 0.0f;
+  // msg.callsign left empty -- nothing to extract from "meow".
+
+  auto resp = atc_state_machine::process(msg, ctx, 100.0);
+  INFO("resp.text = " << resp.text);
+
+  REQUIRE_FALSE(resp.text.empty());
+  // Must not fall back to settings::pilot_callsign() (the stub default).
+  REQUIRE(resp.text.find("November One Two Three Alpha Bravo") ==
+          std::string::npos);
+  REQUIRE(resp.text.find("Station calling") != std::string::npos);
+  REQUIRE(atc_state_machine::session_callsign().empty());
+}

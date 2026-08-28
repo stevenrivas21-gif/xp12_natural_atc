@@ -85,7 +85,16 @@ static std::string get_callsign(const PilotMessage &msg) {
   else if (!msg.callsign.empty())
     cs = msg.callsign;
   else
-    cs = settings::pilot_callsign();
+    // NOT settings::pilot_callsign() -- that was the root cause a wider
+    // audit found: an unintelligible/off-topic transmission (parser
+    // returns UNKNOWN, e.g. noise or "meow") never reaches a check-in
+    // intent, so check_callsign_precondition() never runs, yet this is
+    // exactly the same "nobody has told ATC who's calling" situation.
+    // This is the single choke point every {callsign} template
+    // placeholder goes through (including the built-in "Say again,
+    // {callsign}." fallback in atc_templates.cpp), so fixing it here
+    // covers every response, not just check-in intents.
+    return "Station calling";
   if (internal::get_state_ref() != ATCState::IDLE)
     cs = abbreviate_callsign(cs);
   return cs;
