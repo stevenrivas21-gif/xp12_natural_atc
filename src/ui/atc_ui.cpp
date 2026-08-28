@@ -1313,9 +1313,11 @@ static void draw_whisper_stt_combo() {
   }
   if (ImGui::IsItemHovered()) {
     ImGui::SetTooltip(
-        "WhisperATC (base.en, ATC fine-tuned) improves recognition of\n"
-        "fix names, squawk codes, and ICAO callsigns.\n"
-        "Download it first in the Models tab.");
+        "small.en-q8_0 (default) is recommended -- A/B tested against\n"
+        "WhisperATC (base.en, ATC fine-tuned) on real ATC phrases and\n"
+        "came out clearly ahead. WhisperATC is kept only as the CPU-safe\n"
+        "fallback for Linux, which crashes on small.en q5_1/q8_0.\n"
+        "Download your chosen model first in the Models tab.");
   }
 }
 
