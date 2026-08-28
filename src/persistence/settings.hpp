@@ -146,8 +146,13 @@ std::string mistral_tts_voice_atis();
 std::string mistral_tts_voice_tower();
 std::string mistral_tts_voice_ground();
 
-// Local STT model filename selector. Defaults to the generic small.en model;
-// set to "ggml-base.en-atc.bin" to use the ATC fine-tuned WhisperATC model.
+// Local STT model filename selector. Defaults to "ggml-small.en-q8_0.bin"
+// (macOS/Windows) -- A/B tested against "ggml-base.en-atc.bin" (the ATC
+// fine-tuned WhisperATC model) and came out clearly ahead on real ATC
+// phraseology. Linux always migrates a saved small.en variant back to
+// base.en-atc at load time (see settings.cpp) since small.en q5_1/q8_0
+// crash on CPU-only Linux; base.en-atc is kept in the catalog solely as
+// that CPU-safe fallback, not as a general recommendation.
 std::string local_stt_model();
 void set_local_stt_model(const std::string &v);
 

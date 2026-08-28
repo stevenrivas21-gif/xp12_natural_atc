@@ -105,7 +105,7 @@
        "size_bytes": 147964211,
        "sha256": "94be865ebe3d2f30151ddea56faeaa1ca9689ae427bd03aea6ca0d1a84909614",
        "url": "https://huggingface.co/coschneider/whisper-base.en-atc-fine-tuned-v1-gguf/resolve/main/ggml-model.bin",
-       "display_name": "WhisperATC base.en (ATC fine-tuned)"}
+       "display_name": "WhisperATC base.en (fine-tuned, not recommended -- A/B tested worse than small.en-q8_0; kept only as the CPU-safe fallback for Linux, which crashes on small.en q5_1/q8_0)"}
     ],
 
     "llama": [

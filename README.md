@@ -468,7 +468,10 @@ upstream [VFR plugin](https://github.com/rwellinger/xp_wellys_vfr_atc)
   inference call is tagged with `[STT-LOCAL]` / `[STT-OPENAI]` /
   `[STT-MISTRAL]` (and equivalent for LM/TTS) in X-Plane's `Log.txt`
   so you can audit which side served each request.
-- **Local Speech-to-Text** — `whisper.cpp` `small.en-q5_1`, Metal-accelerated
+- **Local Speech-to-Text** — `whisper.cpp` `small.en-q8_0`, Metal-accelerated
+  (A/B tested against the ATC fine-tuned `WhisperATC base.en` and came out
+  clearly ahead on real ATC phraseology; Linux without a GPU falls back to
+  `base.en-atc` automatically since small.en crashes on CPU-only Linux)
 - **Local LLM** — `llama.cpp` running Llama 3.2 3B Instruct (Q4_K_M),
   Metal-accelerated; used for intent disambiguation when the rule-based
   parser is uncertain. Repair output is digit-validated to suppress
@@ -870,7 +873,7 @@ and loads them automatically if the hashes match.
 
 | Model | Lang | Size | SHA256 | URL |
 |---|---|---:|---|---|
-| `ggml-small.en-q5_1.bin` | en | 181 MB | `bfdff4894dcb76bbf647d56263ea2a96645423f1669176f4844a1bf8e478ad30` | [`huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.en-q5_1.bin`](https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.en-q5_1.bin) |
+| `ggml-small.en-q8_0.bin` | en | 252 MB | `67a179f608ea6114bd3fdb9060e762b588a3fb3bd00c4387971be4d177958067` | [`huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.en-q8_0.bin`](https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.en-q8_0.bin) |
 | `Llama-3.2-3B-Instruct-Q4_K_M.gguf` | — | 1.88 GB | `6c1a2b41161032677be168d354123594c0e6e67d2b9227c84f296ad037c728ff` | [`huggingface.co/bartowski/Llama-3.2-3B-Instruct-GGUF/resolve/main/Llama-3.2-3B-Instruct-Q4_K_M.gguf`](https://huggingface.co/bartowski/Llama-3.2-3B-Instruct-GGUF/resolve/main/Llama-3.2-3B-Instruct-Q4_K_M.gguf) |
 | `en_US-lessac-medium.onnx` | en | 60 MB | `5efe09e69902187827af646e1a6e9d269dee769f9877d17b16b1b46eeaaf019f` | [`huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium/en_US-lessac-medium.onnx`](https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium/en_US-lessac-medium.onnx) |
 | `en_US-lessac-medium.onnx.json` | en | 4.9 KB | `efe19c417bed055f2d69908248c6ba650fa135bc868b0e6abb3da181dab690a0` | [`huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium/en_US-lessac-medium.onnx.json`](https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium/en_US-lessac-medium.onnx.json) |

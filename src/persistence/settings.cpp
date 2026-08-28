@@ -582,7 +582,15 @@ void set_mistral_stt_model(const std::string &v) {
 }
 
 std::string local_stt_model() {
+  // Mirrors the Linux CPU-crash guard above: a settings.json missing the
+  // key entirely (very old config, hand-edited file) must not fall back
+  // to a small.en variant on Linux -- see the migration comment in
+  // init() above for why.
+#if defined(__linux__)
   return cfg.value("local_stt_model", std::string("ggml-base.en-atc.bin"));
+#else
+  return cfg.value("local_stt_model", std::string("ggml-small.en-q8_0.bin"));
+#endif
 }
 void set_local_stt_model(const std::string &v) { cfg["local_stt_model"] = v; }
 

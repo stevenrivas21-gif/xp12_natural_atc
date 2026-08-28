@@ -13,7 +13,7 @@ flight simulation. Ships as a **universal binary** (`arm64 + x86_64`).
 
 **Triple-backend inference** — the user picks the mode at runtime in Settings:
 
-- **Local** (Apple Silicon `arm64` only): whisper.cpp `small.en-q5_1`
+- **Local** (Apple Silicon `arm64` only): whisper.cpp `small.en-q8_0`
   (Metal STT) + llama.cpp Llama 3.2 3B Instruct Q4_K_M (Metal LM, used
   only for low-confidence intent classification) + Piper
   `en_US-lessac-medium` (CPU + onnxruntime TTS) with bundled
