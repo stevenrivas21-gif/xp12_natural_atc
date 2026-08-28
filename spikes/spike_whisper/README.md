@@ -162,6 +162,36 @@ The q5_1 quantised model also has a ~90 MB smaller resident-memory
 footprint (324 MB vs 415 MB), which leaves more headroom inside the
 shared X-Plane process.
 
+## A/B testing local models (`whisper_transcribe` + `ab_test.sh`)
+
+`build/spike_whisper` above needs the `third_party/whisper.cpp` submodule,
+which was dropped from this repo (commit 7ed34ee) once the plugin moved to
+consuming whisper.cpp prebuilt via `xp_wellys_libs`. For quick model A/B
+comparisons, use the lighter standalone tool instead — it links directly
+against the same prebuilt bundle the plugin ships (`vendor/prebuilt/`, no
+submodule needed) and uses the exact same `whisper_full_params` as
+`src/backends/whisper_stt.cpp`, so its transcripts are representative.
+
+```
+./build_transcribe.sh          # builds build/whisper_transcribe (run once, or after editing the .cpp)
+./ab_test.sh <audio.wav>       # runs it against both models, diffs the transcripts
+```
+
+By default `ab_test.sh` compares `ggml-base.en-atc.bin` (WhisperATC,
+fine-tuned) against `ggml-small.en-q8_0.bin` (stock small.en), resolved by
+filename against the currently installed plugin's `Resources/models/`
+(override with `MODELS_DIR=...` or pass explicit filenames as args 2/3).
+
+Record your own test phrase with `sox` (`brew install sox`):
+
+```
+rec -r 16000 -c 1 -b 16 my_phrase.wav
+```
+
+16 kHz mono 16-bit PCM — the same format `audio_recorder.cpp` captures
+from the mic, so no conversion step is needed before feeding it to
+`ab_test.sh`.
+
 ## Out of scope (deferred)
 
 - VAD — the plugin does push-to-talk, mic capture is gated by the PTT
