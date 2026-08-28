@@ -102,6 +102,9 @@ static bool atc_panel_visible_ = false;
 
 // ImGui persistent buffers
 static char callsign_raw_buf[64] = {};
+static char callsign_company_buf[64] = {};
+static char callsign_flight_buf[16] = {};
+static int callsign_format_selection = 0; // 0 = ga, 1 = airline
 static bool buffers_initialized = false;
 
 static const char *pattern_dir_names[] = {"left", "right"};
@@ -1319,8 +1322,16 @@ static void draw_whisper_stt_combo() {
 static void draw_settings_tab() {
   // One-time init of buffers from settings
   if (!buffers_initialized) {
-    std::strncpy(callsign_raw_buf, settings::pilot_callsign_raw().c_str(),
+    std::strncpy(callsign_raw_buf, settings::pilot_callsign_ga_raw().c_str(),
                  sizeof(callsign_raw_buf) - 1);
+    std::strncpy(callsign_company_buf,
+                 settings::pilot_callsign_company_raw().c_str(),
+                 sizeof(callsign_company_buf) - 1);
+    std::strncpy(callsign_flight_buf,
+                 settings::pilot_callsign_flight_number_raw().c_str(),
+                 sizeof(callsign_flight_buf) - 1);
+    callsign_format_selection =
+        (settings::pilot_callsign_format() == "airline") ? 1 : 0;
     std::string pdir = settings::pattern_direction();
     pattern_dir_selection = (pdir == "right") ? 1 : 0;
     std::string region = settings::atc_profile();
@@ -1625,17 +1636,43 @@ static void draw_settings_tab() {
   ImGui::TextDisabled("%s", ui_strings::tr("settings.ptt_command"));
   ImGui::Separator();
 
-  // Pilot callsign — raw registration input + phonetic preview
-  if (ImGui::InputText(ui_strings::tr("settings.callsign_label"),
-                       callsign_raw_buf, sizeof(callsign_raw_buf))) {
-    settings::set_pilot_callsign_raw(callsign_raw_buf);
+  // Pilot callsign — format selector (GA registration vs. airline
+  // company + flight number), the format-specific input(s), and a live
+  // spoken-preview that works identically either way (settings::
+  // pilot_callsign() is the single choke point every other module reads).
+  const char *callsign_format_labels[2] = {
+      ui_strings::tr("settings.callsign_format_ga"),
+      ui_strings::tr("settings.callsign_format_airline"),
+  };
+  if (ImGui::Combo(ui_strings::tr("settings.callsign_format_label"),
+                   &callsign_format_selection, callsign_format_labels, 2)) {
+    settings::set_pilot_callsign_format(callsign_format_selection == 1
+                                            ? "airline"
+                                            : "ga");
+  }
+  if (callsign_format_selection == 1) {
+    if (ImGui::InputText(ui_strings::tr("settings.callsign_company_label"),
+                         callsign_company_buf, sizeof(callsign_company_buf))) {
+      settings::set_pilot_callsign_company_raw(callsign_company_buf);
+    }
+    if (ImGui::InputText(ui_strings::tr("settings.callsign_flightnum_label"),
+                         callsign_flight_buf, sizeof(callsign_flight_buf))) {
+      settings::set_pilot_callsign_flight_number_raw(callsign_flight_buf);
+    }
+  } else {
+    if (ImGui::InputText(ui_strings::tr("settings.callsign_label"),
+                         callsign_raw_buf, sizeof(callsign_raw_buf))) {
+      settings::set_pilot_callsign_raw(callsign_raw_buf);
+    }
   }
   std::string phonetic = settings::pilot_callsign();
   if (!phonetic.empty()) {
     ImGui::TextColored(ImVec4(0.6f, 0.8f, 1.0f, 1.0f), "  %s",
                        phonetic.c_str());
   } else {
-    ImGui::TextDisabled("%s", ui_strings::tr("settings.callsign_hint"));
+    ImGui::TextDisabled("%s", callsign_format_selection == 1
+                                  ? ui_strings::tr("settings.callsign_company_hint")
+                                  : ui_strings::tr("settings.callsign_hint"));
   }
 
   // Pattern direction (left/right hand traffic). The names array doubles

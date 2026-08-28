@@ -904,7 +904,10 @@ separate service entries (`com.xp_wellys_atc.openai`,
 
 | Setting | Default | Description |
 |---|---|---|
-| `pilot_callsign` | *(empty)* | Phonetic callsign (set in plugin settings, written from the registration via ICAO conversion) |
+| `pilot_callsign` | *(empty)* | Spoken callsign (computed, not stored directly — see `pilot_callsign_format`) |
+| `pilot_callsign_format` | `ga` | `ga` (registration spelled out via ICAO phonetics, e.g. "HB-WRO" → "Hotel Bravo Whiskey Romeo Oscar") or `airline` (company spoken as a literal word + flight number spoken digit-by-digit, e.g. "Alaska" + "123" → "Alaska One Two Three") |
+| `pilot_callsign_raw` | *(empty)* | GA mode: the registration itself, e.g. `N342B4` |
+| `pilot_callsign_company_raw` / `pilot_callsign_flight_number_raw` | *(empty)* | Airline mode: company name and flight number, set separately in the Settings tab |
 | `active_com` | `1` | Active COM radio (1 or 2) |
 | `volume` | `1.0` | Playback volume (0.0–1.0) |
 | `pattern_direction` | `left` | Default traffic pattern direction (left/right) — overridden per airport/runway by `airport_vrps.json` |

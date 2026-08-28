@@ -58,6 +58,9 @@ static json default_config() {
   return {
       {"pilot_callsign_raw", ""},
       {"pilot_callsign", ""},
+      {"pilot_callsign_format", "ga"},
+      {"pilot_callsign_company_raw", ""},
+      {"pilot_callsign_flight_number_raw", ""},
       {"active_com", 1},
       {"volume", 1.0},
       {"debug_logging", false},
@@ -303,13 +306,46 @@ void save() {
 
 // --- Getters ---
 
-std::string pilot_callsign_raw() {
+std::string pilot_callsign_format() {
+  std::string v = cfg.value("pilot_callsign_format", std::string("ga"));
+  return v == "airline" ? "airline" : "ga"; // unknown value degrades to ga
+}
+
+std::string pilot_callsign_company_raw() {
+  return cfg.value("pilot_callsign_company_raw", std::string(""));
+}
+std::string pilot_callsign_flight_number_raw() {
+  return cfg.value("pilot_callsign_flight_number_raw", std::string(""));
+}
+
+std::string pilot_callsign_ga_raw() {
   return cfg.value("pilot_callsign_raw", std::string(""));
 }
+
+std::string pilot_callsign_raw() {
+  // Airline mode has no single "raw" field -- compose one from company +
+  // flight number so the two existing display call sites (compact status
+  // line, ATC panel header) keep working unmodified in either format.
+  if (pilot_callsign_format() == "airline") {
+    std::string company = pilot_callsign_company_raw();
+    std::string flight = pilot_callsign_flight_number_raw();
+    if (company.empty())
+      return flight;
+    if (flight.empty())
+      return company;
+    return company + " " + flight;
+  }
+  return cfg.value("pilot_callsign_raw", std::string(""));
+}
+
 std::string pilot_callsign() {
   // Compute on the fly so a callsign edit takes effect without a
   // re-save. Falls back to the cached value only when no raw callsign
   // is present (legacy settings.json).
+  if (pilot_callsign_format() == "airline") {
+    return to_spoken_airline_callsign(pilot_callsign_company_raw(),
+                                      pilot_callsign_flight_number_raw());
+  }
   std::string raw = cfg.value("pilot_callsign_raw", std::string(""));
   if (raw.empty())
     return cfg.value("pilot_callsign", std::string(""));
@@ -446,6 +482,44 @@ std::string to_icao_phonetic(const std::string &raw) {
 void set_pilot_callsign_raw(const std::string &raw) {
   cfg["pilot_callsign_raw"] = raw;
   cfg["pilot_callsign"] = to_icao_phonetic(raw);
+}
+
+// ── Airline callsign conversion ─────────────────────────────────
+// Company name is spoken as literal text -- never spelled out letter by
+// letter, unlike a GA registration. Flight number is spoken digit-by-digit
+// ("Alaska One Two Three"), not grouped ("twenty-three") -- real airline
+// phraseology groups digits differently by carrier/region, and getting
+// that right is a separate follow-up; digit-by-digit is always correct,
+// if occasionally more verbose than a real controller would be.
+
+std::string to_spoken_airline_callsign(const std::string &company,
+                                       const std::string &flight_number) {
+  std::string flight_spoken;
+  for (char c : flight_number) {
+    const char *word = phonetic_digit(c);
+    if (word) {
+      if (!flight_spoken.empty())
+        flight_spoken += ' ';
+      flight_spoken += word;
+    }
+    // Skip dashes, spaces, and other non-digit chars (mirrors
+    // to_icao_phonetic's handling of stray punctuation).
+  }
+  if (company.empty())
+    return flight_spoken;
+  if (flight_spoken.empty())
+    return company;
+  return company + " " + flight_spoken;
+}
+
+void set_pilot_callsign_format(const std::string &v) {
+  cfg["pilot_callsign_format"] = (v == "airline") ? "airline" : "ga";
+}
+void set_pilot_callsign_company_raw(const std::string &v) {
+  cfg["pilot_callsign_company_raw"] = v;
+}
+void set_pilot_callsign_flight_number_raw(const std::string &v) {
+  cfg["pilot_callsign_flight_number_raw"] = v;
 }
 void set_volume(float v) { cfg["volume"] = v; }
 void set_debug_logging(bool v) { cfg["debug_logging"] = v; }

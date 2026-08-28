@@ -52,6 +52,12 @@ std::string user_prefs_dir();
 
 // Getters
 std::string pilot_callsign();
+
+// "ga" (default) or "airline". Selects which raw field(s) pilot_callsign()
+// and pilot_callsign_raw() read and how they're spoken -- see the setters
+// block below for the per-format raw fields and conversion functions.
+std::string pilot_callsign_format();
+
 int active_com();
 float volume();
 bool debug_logging();
@@ -195,9 +201,32 @@ std::string load_mistral_api_key();
 void delete_mistral_api_key();
 
 // Setters
+//
+// GA mode (default): a single free-text registration (e.g. "HB-WRO" or
+// "N342B4"), spoken letter-by-letter via ICAO phonetics.
 std::string pilot_callsign_raw();
 void set_pilot_callsign_raw(const std::string &raw);
 std::string to_icao_phonetic(const std::string &raw);
+// The literal registration field, regardless of the active
+// pilot_callsign_format() -- unlike pilot_callsign_raw(), this never
+// composes the airline company+flight fields. Exists so the Settings UI
+// can keep the GA input box showing the real stored registration even
+// while Airline mode is selected (pilot_callsign_raw() would otherwise
+// return the composed airline text and blank out the GA field visually).
+std::string pilot_callsign_ga_raw();
+
+// Airline mode: company name spoken as a literal word (never spelled
+// out) plus a flight number spoken digit-by-digit (e.g. "Alaska" + "123"
+// -> "Alaska One Two Three"). pilot_callsign_raw()/pilot_callsign() stay
+// the single choke point every caller uses -- these two raw fields and
+// set_pilot_callsign_format() only matter to the Settings UI.
+void set_pilot_callsign_format(const std::string &v);
+std::string pilot_callsign_company_raw();
+void set_pilot_callsign_company_raw(const std::string &v);
+std::string pilot_callsign_flight_number_raw();
+void set_pilot_callsign_flight_number_raw(const std::string &v);
+std::string to_spoken_airline_callsign(const std::string &company,
+                                       const std::string &flight_number);
 void set_volume(float v);
 void set_debug_logging(bool v);
 void set_active_com(int com);
