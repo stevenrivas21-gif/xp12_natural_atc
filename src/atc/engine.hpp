@@ -11,6 +11,7 @@
 #ifndef ENGINE_ENGINE_HPP
 #define ENGINE_ENGINE_HPP
 
+#include "atc/atc_templates.hpp"
 #include "atc/intent_parser.hpp"
 #include "core/xplane_context.hpp"
 
@@ -52,6 +53,12 @@ struct Output {
   // distinguish "ATC clearance" from "ATC correction". State is unchanged
   // when is_warning is true.
   bool is_warning = false;
+  // M1 groundwork for the LLM-phrasing redesign (see CLAUDE.md's Response
+  // Phrasing section): empty unless response_text came from a successful
+  // template lookup (see atc_templates::ClearanceFacts). The plugin's
+  // atc_session feeds this to response_phrasing::maybe_phrase_async()
+  // before speaking response_text.
+  atc_templates::ClearanceFacts facts;
 };
 
 using Done = std::function<void(Output)>;

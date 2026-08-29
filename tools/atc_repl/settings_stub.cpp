@@ -84,6 +84,14 @@ std::string user_prefs_dir() {
 // case they creep into the engine OBJECT library from a transitive include.
 bool skip_radio_power_check() { return true; }
 
+// response_phrasing.cpp (engine OBJECT lib) reads this to gate the whole
+// M1 phrasing path. Overridable at runtime so test_response_phrasing.cpp
+// can exercise maybe_phrase_async() with a mock backend registered.
+static bool g_phrasing_enabled =
+    std::getenv("XP_ATC_PHRASING_ENABLED") != nullptr;
+bool phrasing_enabled() { return g_phrasing_enabled; }
+void set_phrasing_enabled(bool v) { g_phrasing_enabled = v; }
+
 // Headless scenarios always start fresh (IDLE+PARKED), the start_mode
 // setting is a UI affordance only.
 std::string start_mode() { return "engines_running"; }

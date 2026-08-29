@@ -31,9 +31,9 @@ size_t write_to_string(char *ptr, size_t size, size_t nmemb, void *userdata) {
 } // namespace
 
 MistralLm::MistralLm(std::string api_key, std::string model,
-                     std::string base_url)
+                     std::string base_url, long timeout_secs)
     : api_key_(std::move(api_key)), model_(std::move(model)),
-      base_url_(std::move(base_url)) {}
+      base_url_(std::move(base_url)), timeout_secs_(timeout_secs) {}
 
 std::string MistralLm::respond(const std::string &system_prompt,
                                const std::string &user_text) {
@@ -97,6 +97,7 @@ std::string MistralLm::call(const std::string &system_prompt,
   curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, write_to_string);
   curl_easy_setopt(curl, CURLOPT_WRITEDATA, &response_body);
   openai_common::apply_default_timeouts(curl, openai_common::CallKind::Lm);
+  curl_easy_setopt(curl, CURLOPT_TIMEOUT, timeout_secs_);
 
   openai_common::HttpResult res;
   for (int attempt = 0; attempt < 2; ++attempt) {

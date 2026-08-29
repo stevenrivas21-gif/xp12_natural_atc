@@ -9,6 +9,7 @@
   "debug_traffic": false,
   "debug_text_input": false,
   "traffic_features_enabled": true,
+  "phrasing_enabled": false,
   "start_mode": "engines_running",
   "backend_mode": "local",
   "local_stt_model": "ggml-small.en-q8_0.bin",

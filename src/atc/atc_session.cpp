@@ -23,6 +23,7 @@
 #include "atc/flight_phase.hpp"
 #include "atc/atc_templates.hpp"
 #include "atc/intent_parser.hpp"
+#include "atc/response_phrasing.hpp"
 #include "audio/audio_player.hpp"
 #include "audio/audio_recorder.hpp"
 #include "backends/manager.hpp"
@@ -592,21 +593,35 @@ static void dispatch_pilot_transcript(const std::string &text, float quality) {
         // frequency.
         std::string freq_for_atc =
             is_pilot_row_written ? freq_str_copy : std::string();
-        push_transcript(TranscriptEntry{
-            static_cast<double>(XPLMGetElapsedTime()),
-            TranscriptKind::Tower,
-            out.response_text,
-            freq_for_atc,
-            current_tower_label(),
-        });
         // Role follows the frequency the pilot is currently tuned to —
         // that's the controller actually transmitting. Tying it to the
         // state machine misroutes handoff messages (Ground saying
         // "contact Tower" would speak with Tower's voice).
         const auto &c = xplane_context::get();
         auto role = role_for_frequency(c);
-        speak_response_guarded(out.response_text, role, 1.0f,
-                               std::move(pre_snap), expected_gen);
+
+        // The transcript row and the spoken text must be the same
+        // string — response_phrasing::maybe_phrase_async() decides
+        // (possibly after an async Mistral round trip) which text that
+        // is, so both happen here, in its callback, never before it.
+        auto finalize = [freq_for_atc, role, pre_snap = std::move(pre_snap),
+                         expected_gen](std::string final_text) mutable {
+          push_transcript(TranscriptEntry{
+              static_cast<double>(XPLMGetElapsedTime()),
+              TranscriptKind::Tower,
+              final_text,
+              freq_for_atc,
+              current_tower_label(),
+          });
+          speak_response_guarded(final_text, role, 1.0f, std::move(pre_snap),
+                                 expected_gen);
+        };
+
+        response_phrasing::maybe_phrase_async(
+            out.facts, out.response_text,
+            [finalize = std::move(finalize)](std::string final_text) mutable {
+              finalize(std::move(final_text));
+            });
       });
 }
 

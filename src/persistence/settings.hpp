@@ -108,6 +108,19 @@ bool debug_text_input();
 bool traffic_features_enabled();
 void set_traffic_features_enabled(bool v);
 
+// Response-phrasing redesign (M1 prototype, see CLAUDE.md's Response
+// Phrasing section). Default false. When true, ClearanceFacts-bearing
+// responses whose intent is on response_phrasing's allowlist (M1:
+// INITIAL_CALL_GROUND/TOWER/INBOUND) are sent to a dedicated Mistral
+// LM instance to be rephrased naturally before being spoken; validated,
+// with one corrective retry, before ever replacing the deterministic
+// text. Independent of backend_mode -- reuses the Mistral Keychain
+// entry regardless of which backend serves STT/intent-LM/TTS, so
+// turning this on for a Local- or OpenAI-mode user adds a network
+// dependency + Mistral API cost to those specific responses only.
+bool phrasing_enabled();
+void set_phrasing_enabled(bool v);
+
 // SimBrief pilot ID (numeric, 0 = not configured).
 int simbrief_pilot_id();
 void set_simbrief_pilot_id(int id);

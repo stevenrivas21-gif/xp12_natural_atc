@@ -31,6 +31,7 @@ add_executable(xp_wellys_atc_tests
     test_state_revert_guard.cpp
     test_callsign_precondition.cpp
     test_clearance_facts.cpp
+    test_response_phrasing.cpp
     test_phraseology_hints.cpp
     test_airport_vrps.cpp
     test_traffic_geometry.cpp

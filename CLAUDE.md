@@ -192,7 +192,8 @@ xp_welly_llm_atc/
 │   │   ├── intent_parser.hpp/.cpp      # Rule-based transcript → PilotIntent (lexing + scoring)
 │   │   ├── intent_rules.hpp/.cpp       # Per-profile rule tables consumed by intent_parser
 │   │   ├── atc_state_machine.hpp/.cpp  # VFR ATC logic + template-based responses + state-revert guard
-│   │   ├── atc_templates.hpp/.cpp      # JSON template engine
+│   │   ├── atc_templates.hpp/.cpp      # JSON template engine + ClearanceFacts
+│   │   ├── response_phrasing.hpp/.cpp  # LLM-phrasing redesign (M1 prototype, SDK-free)
 │   │   ├── atis_generator.hpp/.cpp     # ATIS broadcast + letter management
 │   │   ├── flight_phase.hpp/.cpp       # Flight phase + precondition guards
 │   │   ├── phraseology_hints.hpp/.cpp  # Context-aware ICAO phraseology cheat sheet (SDK-free)
@@ -268,7 +269,8 @@ form (e.g. `#include "backends/whisper_stt.hpp"`) so dependencies are
 visible at the call site.
 
 The `xp_atc_engine` CMake **OBJECT** library compiles all SDK-free TUs
-(engine, intent_parser, intent_rules, state machine, templates, flight
+(engine, intent_parser, intent_rules, state machine, templates,
+response_phrasing, flight
 phase, ATIS, phraseology_hints, traffic_advisor, traffic_dialog,
 landing_sequence, flows/*, manager,
 data loaders, traffic_context struct, traffic_geometry,
@@ -555,6 +557,17 @@ OpenAI AND Mistral). Every inference call emits an
 `[STT|LM|TTS]-[LOCAL|OPENAI|MISTRAL]` log line; the startup
 `BACKEND MODE: ...` banner is the durable audit anchor.
 
+**Deliberate exception — response phrasing:** the response-phrasing
+redesign (see the **Response Phrasing** section below) is a product
+decision to use Mistral specifically, regardless of `backend_mode` — a
+bigger cloud model for one narrow "sound natural, never violate the
+facts" job. It does NOT get a Local/OpenAI implementation; this is a
+one-time, documented exception to the symmetry rule above, not an
+oversight. It still goes through the `ILanguageModel` interface (a
+second, independently-registered instance — see
+`backends::register_phrasing_lm()`), so engine code never touches a
+concrete backend and never branches on `backend_mode` to reach it.
+
 ---
 
 ## Key Data Structures
@@ -682,6 +695,7 @@ status; the X-Plane main thread is never blocked.
   "debug_text_input": false,                // Status-tab InputText -> atc_session::submit_text
 
   "traffic_features_enabled": true,         // master switch — advisor / sequencing / go-around
+  "phrasing_enabled": false,                // M1 prototype — see Response Phrasing section
 
   "backend_mode": "local",                  // "local" | "openai" | "mistral"
 
@@ -723,6 +737,94 @@ The x86_64 slice automatically rewrites `backend_mode: "local"` to
 `"openai"` on startup (the cloud-only slice has no local backends to
 load); `mistral` is honored on both slices. See
 `backends/loader::run_worker()`.
+
+---
+
+## Response Phrasing (M1 prototype)
+
+Redesign in progress: move ATC responses from fixed template strings to
+LLM-generated natural language, while keeping every hard fact
+(altitude, runway, squawk, frequency, clearance details) exactly as
+deterministic as today — generated from real sim state, never invented
+or guessed by an LLM. Rolling out incrementally, one milestone at a
+time, each a real flight-testable prototype rather than one giant
+change:
+
+- **M0 (done):** introduced `atc_templates::ClearanceFacts` — captures
+  the intent key, state key, exact `vars` map, and rendered
+  `deterministic_text` for every successful template-driven response
+  (`atc_state_machine::process()`'s main render and `pattern_flow`'s
+  landing-sequence overlay). Pure groundwork: `ATCResponse::facts` /
+  `engine::Output::facts` are populated but nothing reads them yet, and
+  no response text changed. An empty `ClearanceFacts` is itself a
+  signal: it means this response came from a precondition-guard
+  rejection/correction, never a phrasing candidate.
+- **M1 (current):** real Mistral wiring + validator, scoped to exactly
+  three intents — `INITIAL_CALL_GROUND`, `INITIAL_CALL_TOWER`,
+  `INITIAL_CALL_INBOUND` (see `response_phrasing::is_phrasing_candidate()`,
+  an allowlist — a new intent is deterministic-only by default until a
+  later milestone deliberately adds it; emergency/urgent intents such
+  as `GO_AROUND` must never be added). Gated by `settings::phrasing_enabled()`
+  (default `false`, settings.json only for now — no UI toggle yet).
+- **Later milestones:** expand the allowlist across the rest of the
+  VFR templated path, then migrate the ~30+ raw `snprintf` IFR clearance
+  sites in `engine.cpp`'s `poll_*` functions onto `ClearanceFacts`
+  builders (the bulk of the remaining effort — those never went through
+  `atc_templates` at all) before enabling phrasing there too.
+
+**Pipeline (M1):** `atc_state_machine::process()` (or the pattern_flow
+overlay) produces `ClearanceFacts` exactly as it always has →
+`atc_session`'s `process_transcript` callback calls
+`response_phrasing::maybe_phrase_async(facts, fallback_text, done)` →
+if phrasing is disabled, `facts` is empty, or `facts.intent_key` isn't
+allowlisted, `done(fallback_text)` fires immediately, no network call →
+otherwise one call to a dedicated Mistral `ILanguageModel` instance
+(`backends::phrasing::generate_async`, registered independently of
+`backend_mode` by `backends::loader::load_phrasing_backend()` whenever
+`phrasing_enabled` is true — reuses the Mistral Keychain entry) →
+`response_phrasing::validate()` checks the reply before it can ever
+reach TTS → on failure, one corrective retry naming exactly what was
+wrong → on any remaining failure or backend error, silent fallback to
+`fallback_text`, spoken exactly as today. `done` always fires exactly
+once. The transcript row and the spoken text are the same string by
+construction — both are written from `done`'s callback, never before
+it, so an async phrasing decision can never desync what the pilot heard
+from what the UI shows.
+
+**Validation is the actual guardrail — never trust the prompt.**
+`response_phrasing::validate()` runs two independent checks against the
+LLM's candidate text, using `facts.deterministic_text` (never
+re-derived from the candidate) as ground truth:
+1. Every numeric fact token in `deterministic_text` — digits with an
+   optional single trailing `L`/`R`/`C` or internal decimal point,
+   covering runway, altitude, frequency, and squawk in one regex — must
+   appear as an *identical multiset* in the candidate. This catches a
+   dropped fact and an invented one in a single comparison, order-
+   independent (a natural rephrase is free to mention facts in a
+   different sequence).
+2. If `facts.vars["callsign"]` is non-empty, it must appear as an exact
+   verbatim substring in the candidate — the one identity-critical
+   field that isn't numeric.
+
+A rambling-length guard and an empty-reply guard round it out. See
+`tests/test_response_phrasing.cpp` for the guardrail tested against
+hand-constructed candidate strings (never against live Mistral output —
+that would make CI flaky and cost money). The async retry/fallback
+*orchestration* (`maybe_phrase_async`/`run_attempt`) is not yet covered
+by an automated test — it would need a mock `ILanguageModel` driven
+through `backends::manager`'s real worker-thread + `drain_callback_queue()`
+plumbing, a pattern this test suite doesn't have a precedent for yet;
+confidence there currently comes from the M1 flight test this milestone
+exists for.
+
+**Latency/cost:** the phrasing `MistralLm` instance uses an 8s request
+timeout (vs. the 30s default the intent-classification instance keeps)
+— phrasing has an instant, always-correct fallback, so it should fail
+fast on a bad network rather than leave the pilot waiting. Worst case
+before falling back: two attempts (initial + one corrective retry) at
+up to 8s each, plus each attempt's own internal transient-error retry
+inside `MistralLm::call()` — a provisional ceiling, worth tuning after
+real flight data.
 
 ---
 

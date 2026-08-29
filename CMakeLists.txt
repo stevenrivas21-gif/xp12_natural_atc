@@ -176,6 +176,7 @@ add_library(xp_atc_engine OBJECT
     src/atc/atc_state_machine.cpp
     src/atc/readback_verifier.cpp
     src/atc/atc_templates.cpp
+    src/atc/response_phrasing.cpp
     src/atc/phraseology_hints.cpp
     src/atc/flight_phase.cpp
     src/atc/atis_generator.cpp

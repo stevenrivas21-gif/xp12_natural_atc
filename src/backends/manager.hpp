@@ -35,9 +35,20 @@ void register_stt(std::unique_ptr<ISpeechToText> stt);
 void register_lm(std::unique_ptr<ILanguageModel> lm);
 void register_tts(std::unique_ptr<ITextToSpeech> tts);
 
+// Second, independent LM slot for the response-phrasing redesign (M1
+// prototype, see CLAUDE.md's Response Phrasing section). Deliberately
+// separate from register_lm()/g_lm -- that slot is the intent-
+// classification LM chosen by backend_mode; this one is always Mistral
+// regardless of backend_mode, loaded independently whenever
+// settings::phrasing_enabled() is true (see backends::loader). The two
+// may both be live Mistral instances at once when backend_mode ==
+// "mistral" -- that's fine, they're stateless HTTP clients.
+void register_phrasing_lm(std::unique_ptr<ILanguageModel> lm);
+
 bool stt_ready();
 bool lm_ready();
 bool tts_ready();
+bool phrasing_lm_ready();
 
 // Last observed end-to-end inference time per stage, in
 // milliseconds. 0 means "no inference completed yet". Read by the UI
@@ -47,6 +58,7 @@ bool tts_ready();
 uint32_t last_stt_ms();
 uint32_t last_lm_ms();
 uint32_t last_tts_ms();
+uint32_t last_phrasing_ms();
 
 // Drain pending async callbacks on the X-Plane main thread. Call from
 // the flight loop. One call drains all three queues.
@@ -148,6 +160,21 @@ void synthesize_async(std::string text, model_manifest::VoiceRole role,
                       std::function<void(Audio audio, bool success)> callback);
 
 } // namespace tts
+
+namespace phrasing {
+
+// Single completion against the dedicated phrasing LM slot (see
+// register_phrasing_lm() above). Mirrors lm::respond_async()'s contract
+// exactly, against g_phrasing_lm instead of g_lm: `callback(text, true)`
+// on success, `callback({}, false)` when the slot is unregistered
+// (phrasing disabled or no Mistral key) or the backend call failed.
+// Dispatched on its own worker thread / main-thread callback drain, same
+// as every other backend call -- never blocks the caller.
+void generate_async(std::string system_prompt, std::string user_text,
+                    std::function<void(std::string text, bool success)>
+                        callback);
+
+} // namespace phrasing
 
 } // namespace backends
 

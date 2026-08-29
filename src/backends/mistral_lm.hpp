@@ -28,8 +28,16 @@ class MistralLm final : public ILanguageModel {
 public:
   static constexpr const char *kDefaultBaseUrl = "https://api.mistral.ai";
 
+  // `timeout_secs` overrides the default 30s total-request timeout (see
+  // openai_common::apply_default_timeouts). The response-phrasing
+  // instance (backends::loader::load_phrasing_backend()) passes a
+  // tighter value -- phrasing is an enhancement with an instant,
+  // always-correct fallback (the deterministic template text), so it
+  // should fail fast on a bad network rather than leave the pilot
+  // waiting on the default LM timeout. The intent-classification
+  // instance keeps the default.
   MistralLm(std::string api_key, std::string model,
-            std::string base_url = kDefaultBaseUrl);
+            std::string base_url = kDefaultBaseUrl, long timeout_secs = 30);
 
   std::string respond(const std::string &system_prompt,
                       const std::string &user_text) override;
@@ -47,6 +55,7 @@ private:
   std::string api_key_;
   std::string model_;
   std::string base_url_;
+  long timeout_secs_;
   mutable std::string last_error_;
 };
 

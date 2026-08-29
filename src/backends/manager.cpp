@@ -40,6 +40,9 @@ std::mutex g_backend_mtx;
 std::unique_ptr<ISpeechToText> g_stt;
 std::unique_ptr<ILanguageModel> g_lm;
 std::unique_ptr<ITextToSpeech> g_tts;
+// Second, independent LM slot -- see register_phrasing_lm() in the
+// header for why this is not just another use of g_lm.
+std::unique_ptr<ILanguageModel> g_phrasing_lm;
 
 // One mutex per stage covers both the call into the model (which is
 // not thread-safe inside whisper.cpp / llama.cpp / Piper) and the
@@ -48,6 +51,7 @@ std::unique_ptr<ITextToSpeech> g_tts;
 std::mutex g_stt_call_mtx;
 std::mutex g_lm_call_mtx;
 std::mutex g_tts_call_mtx;
+std::mutex g_phrasing_lm_call_mtx;
 
 // Pending main-thread callbacks. Worker threads enqueue here; the
 // X-Plane flight loop drains via drain_callback_queue().
@@ -64,6 +68,7 @@ std::atomic<int> g_active_workers{0};
 std::atomic<uint32_t> g_last_stt_ms{0};
 std::atomic<uint32_t> g_last_lm_ms{0};
 std::atomic<uint32_t> g_last_tts_ms{0};
+std::atomic<uint32_t> g_last_phrasing_ms{0};
 
 // Last backend failure surface — single slot for any of the three
 // stages. Worker threads write here when a backend->...() returned
@@ -206,6 +211,7 @@ void stop() {
     g_stt.reset();
     g_lm.reset();
     g_tts.reset();
+    g_phrasing_lm.reset();
   }
   {
     std::lock_guard<std::mutex> lk(g_cb_mtx);
@@ -230,6 +236,10 @@ void register_tts(std::unique_ptr<ITextToSpeech> tts) {
   std::lock_guard<std::mutex> lk(g_backend_mtx);
   g_tts = std::move(tts);
 }
+void register_phrasing_lm(std::unique_ptr<ILanguageModel> lm) {
+  std::lock_guard<std::mutex> lk(g_backend_mtx);
+  g_phrasing_lm = std::move(lm);
+}
 
 bool stt_ready() {
   std::lock_guard<std::mutex> lk(g_backend_mtx);
@@ -243,10 +253,15 @@ bool tts_ready() {
   std::lock_guard<std::mutex> lk(g_backend_mtx);
   return g_tts != nullptr;
 }
+bool phrasing_lm_ready() {
+  std::lock_guard<std::mutex> lk(g_backend_mtx);
+  return g_phrasing_lm != nullptr;
+}
 
 uint32_t last_stt_ms() { return g_last_stt_ms.load(); }
 uint32_t last_lm_ms() { return g_last_lm_ms.load(); }
 uint32_t last_tts_ms() { return g_last_tts_ms.load(); }
+uint32_t last_phrasing_ms() { return g_last_phrasing_ms.load(); }
 
 std::string last_backend_error() {
   std::lock_guard<std::mutex> lk(g_error_mtx);
@@ -657,6 +672,53 @@ void classify_intent_async(std::string transcript, std::string system_prompt,
 }
 
 } // namespace lm
+
+// ── Response phrasing (M1 prototype) ────────────────────────────────
+
+namespace phrasing {
+
+void generate_async(std::string system_prompt, std::string user_text,
+                    std::function<void(std::string, bool)> callback) {
+  if (!callback)
+    return;
+  if (!phrasing_lm_ready()) {
+    enqueue_callback([cb = std::move(callback)]() { cb({}, false); });
+    return;
+  }
+
+  spawn_worker([system_prompt = std::move(system_prompt),
+                user_text = std::move(user_text),
+                cb = std::move(callback)]() mutable {
+    std::string reply;
+    std::string backend_error;
+    {
+      std::lock_guard<std::mutex> lk(g_phrasing_lm_call_mtx);
+      ILanguageModel *lm_ptr = nullptr;
+      {
+        std::lock_guard<std::mutex> lk2(g_backend_mtx);
+        lm_ptr = g_phrasing_lm.get();
+      }
+      if (lm_ptr) {
+        auto t0 = std::chrono::steady_clock::now();
+        reply = lm_ptr->respond(system_prompt, user_text);
+        auto t1 = std::chrono::steady_clock::now();
+        g_last_phrasing_ms = static_cast<uint32_t>(
+            std::chrono::duration_cast<std::chrono::milliseconds>(t1 - t0)
+                .count());
+        backend_error = lm_ptr->last_error_message();
+      }
+    }
+    bool ok = !reply.empty();
+    if (!ok && !backend_error.empty())
+      set_backend_error(backend_error);
+    else if (ok)
+      clear_backend_error_internal();
+    enqueue_callback([cb = std::move(cb), reply = std::move(reply),
+                      ok]() mutable { cb(std::move(reply), ok); });
+  });
+}
+
+} // namespace phrasing
 
 // ── TTS ──────────────────────────────────────────────────────────────
 

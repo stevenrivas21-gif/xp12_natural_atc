@@ -569,6 +569,40 @@ void load_mistral_backends() {
   logging::info("STT/LM/TTS backends ready (Mistral Cloud)");
 }
 
+// Response-phrasing redesign (M1 prototype, see CLAUDE.md's Response
+// Phrasing section). Independent of backend_mode -- always Mistral,
+// loaded whenever settings::phrasing_enabled() is true, regardless of
+// which backend serves STT/intent-LM/TTS. Reuses the same Mistral
+// Keychain entry as backend_mode=="mistral"/"local_stt_mistral"; a
+// Local-mode user turning this on needs to have pasted a Mistral key
+// even though nothing else about their setup touches the network.
+// Uses a tighter timeout than the intent-classification MistralLm
+// instance -- phrasing has an instant, always-correct fallback (the
+// deterministic template text), so it should fail fast rather than
+// leave the pilot waiting on the default 30s LM timeout.
+void load_phrasing_backend() {
+  if (!settings::phrasing_enabled())
+    return;
+  std::string api_key = settings::load_mistral_api_key();
+  if (api_key.empty()) {
+    logging::error(
+        "[xp_wellys_atc] phrasing_enabled but no Mistral API key in "
+        "Keychain -- natural-language phrasing disabled this session "
+        "(deterministic templates will be used for every response). "
+        "Open Settings to paste a Mistral key.");
+    return;
+  }
+  auto lm = std::make_unique<MistralLm>(api_key, settings::mistral_lm_model(),
+                                        MistralLm::kDefaultBaseUrl,
+                                        /*timeout_secs=*/8);
+  backends::register_phrasing_lm(std::move(lm));
+  logging::info("[xp_wellys_atc] Response phrasing: MISTRAL (%s) -- "
+               "INITIAL_CALL_GROUND/TOWER/INBOUND replies will be "
+               "naturally phrased when valid, deterministic template "
+               "text otherwise.",
+               settings::mistral_lm_model().c_str());
+}
+
 // Hybrid mode: local Whisper STT + Mistral LM + Mistral TTS.
 // Only the Whisper model file must be on disk; no Llama, no Piper.
 // Gated by XPWELLYS_USE_LOCAL_INFERENCE because it calls verify_one /
@@ -714,6 +748,11 @@ void run_worker() {
                      "OpenAI in Settings (Apple Silicon required for Local).");
 #endif
     }
+
+    // Independent of backend_mode -- see load_phrasing_backend()'s
+    // comment. Runs after the mode dispatch above so a targeted-verify
+    // early return (single_key path) still skips it correctly.
+    load_phrasing_backend();
   } catch (const std::exception &e) {
     logging::error("loader: run_worker threw: %s", e.what());
   } catch (...) {

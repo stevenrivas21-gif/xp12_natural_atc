@@ -798,6 +798,7 @@ static Output run_state_machine(const intent_parser::PilotMessage &msg,
   Output out;
   out.parsed = msg;
   out.response_text = atc_resp.text;
+  out.facts = atc_resp.facts;
   return out;
 }
 
@@ -2253,6 +2254,7 @@ void process_transcript(Input in, Done done) {
           mark_clear();
         out.parsed = lm_msg;
         out.response_text = atc_resp.text;
+        out.facts = atc_resp.facts;
         done(std::move(out));
       });
 }
