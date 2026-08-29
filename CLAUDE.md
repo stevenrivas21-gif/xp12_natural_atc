@@ -5,6 +5,44 @@ Read this file completely before doing anything else.
 
 ---
 
+## Session notes — 2026-08-28 (delete this section once verified)
+
+Work on `fix/intent-rules-traffic-looking-self-announce`, commits
+`9026fcd`..`14c2fd3`, pushed. `make build` (both slices) + `make test`
+(2898 assertions / 206 cases, 41/41 scenarios) all green throughout, and
+every change was reinstalled to the dev machine's local X-Plane copy.
+
+**Confirmed working:** the `cmake`/install-path/quarantine build-tooling
+fixes below, and the local Whisper default switch from
+`ggml-base.en-atc.bin` to `ggml-small.en-q8_0.bin` (A/B tested on 5 real
+phrases via new `spikes/spike_whisper/` tooling — stock model won
+clearly; WhisperATC stays in the catalog only as the CPU-safe fallback
+Linux needs, relabeled "not recommended" rather than removed).
+
+**Built + unit-tested, NOT yet manually verified in-sim:** the airline
+callsign format feature (`pilot_callsign_format`), and — more
+importantly — the callsign-context fix: `ground_ops::
+check_callsign_precondition()` now blocks a recognizable check-in
+intent (`INITIAL_CALL_*`) with no known callsign ("Station calling, say
+your callsign."), and `ground_ops::get_callsign()` no longer falls back
+to `settings::pilot_callsign()` at all for *any* response when nobody's
+been heard from this session (fixes the same root problem for
+unintelligible transmissions too, e.g. saying "meow" on PTT — confirmed
+live that the first, narrower fix missed this case).
+
+**⚠️ These callsign fixes have only been confirmed via `strings` against
+the installed `.xpl` on disk — never via an actual fresh X-Plane run.**
+X-Plane loads the plugin dylib at startup; `make install` while X-Plane
+is already running does not hot-reload it. **A full X-Plane restart is
+required** before trusting any in-sim test of this behavior — this is
+plausibly why the first fix attempt appeared not to work when tested
+live. See the `session-2026-08-28-atc-audit` memory entry for the full
+writeup, including the one known remaining gap (~30 duplicate fallback
+sites in `engine.cpp` for bespoke mid-IFR-flight messages, lower
+priority, not fixed this session).
+
+---
+
 ## Project Overview
 
 **xp_wellys_atc** (repo `xp_welly_llm_atc`) is a C++17 X-Plane 12 plugin for
