@@ -696,6 +696,7 @@ status; the X-Plane main thread is never blocked.
 
   "traffic_features_enabled": true,         // master switch — advisor / sequencing / go-around
   "phrasing_enabled": false,                // M1 prototype — see Response Phrasing section
+  "phrasing_model": "mistral-small-latest", // independent of mistral_lm_model — see below
 
   "backend_mode": "local",                  // "local" | "openai" | "mistral"
 
@@ -765,7 +766,16 @@ change:
   an allowlist — a new intent is deterministic-only by default until a
   later milestone deliberately adds it; emergency/urgent intents such
   as `GO_AROUND` must never be added). Gated by `settings::phrasing_enabled()`
-  (default `false`, settings.json only for now — no UI toggle yet).
+  (default `false`, settings.json only for now — no UI toggle yet). Uses
+  `settings::phrasing_model()` (default `mistral-small-latest`),
+  deliberately independent of `mistral_lm_model()` (the intent-
+  classification model used when `backend_mode=="mistral"`) — Mistral
+  access is gated per-model by subscription tier, and the `/v1/models`
+  listing does not reflect that: a model can be listed there and still
+  403 "not available in your subscription tier" on an actual
+  completion request (confirmed in testing with `mistral-large-latest`).
+  Expect to need trial and error against real tier access; bump
+  `phrasing_model` in settings.json and restart to try another size.
 - **Later milestones:** expand the allowlist across the rest of the
   VFR templated path, then migrate the ~30+ raw `snprintf` IFR clearance
   sites in `engine.cpp`'s `poll_*` functions onto `ClearanceFacts`

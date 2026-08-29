@@ -80,6 +80,7 @@ static json default_config() {
       {"debug_text_input", false},
       {"traffic_features_enabled", true},
       {"phrasing_enabled", false},
+      {"phrasing_model", "mistral-small-latest"},
       {"simbrief_pilot_id", 0},
       {"start_mode", "engines_running"},
       {"backend_mode", "local"},
@@ -392,6 +393,9 @@ bool traffic_features_enabled() {
   return cfg.value("traffic_features_enabled", true);
 }
 bool phrasing_enabled() { return cfg.value("phrasing_enabled", false); }
+std::string phrasing_model() {
+  return cfg.value("phrasing_model", std::string("mistral-small-latest"));
+}
 std::string start_mode() {
   std::string v = cfg.value("start_mode", std::string("engines_running"));
   if (v != "cold_and_dark" && v != "engines_running" &&
@@ -554,6 +558,7 @@ void set_traffic_features_enabled(bool v) {
   cfg["traffic_features_enabled"] = v;
 }
 void set_phrasing_enabled(bool v) { cfg["phrasing_enabled"] = v; }
+void set_phrasing_model(const std::string &v) { cfg["phrasing_model"] = v; }
 int simbrief_pilot_id() { return cfg.value("simbrief_pilot_id", 0); }
 void set_simbrief_pilot_id(int id) {
   cfg["simbrief_pilot_id"] = id;

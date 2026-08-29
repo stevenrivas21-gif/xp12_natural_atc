@@ -10,6 +10,7 @@
   "debug_text_input": false,
   "traffic_features_enabled": true,
   "phrasing_enabled": false,
+  "phrasing_model": "mistral-small-latest",
   "start_mode": "engines_running",
   "backend_mode": "local",
   "local_stt_model": "ggml-small.en-q8_0.bin",

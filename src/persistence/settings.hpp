@@ -121,6 +121,21 @@ void set_traffic_features_enabled(bool v);
 bool phrasing_enabled();
 void set_phrasing_enabled(bool v);
 
+// Mistral model id used by the phrasing LM instance specifically --
+// deliberately independent of mistral_lm_model() (the intent-
+// classification model used when backend_mode=="mistral"), since
+// Mistral subscription-tier access is per-model and the two roles may
+// need different tiers/sizes. Default "mistral-small-latest": broadly
+// available and, per the response-phrasing redesign's own risk
+// assessment, likely to need trial-and-error against actual tier
+// access rather than the /v1/models listing (which does not reflect
+// subscription-tier availability -- confirmed in testing: a model
+// listed there can still 403 "not available in your subscription
+// tier" on an actual completion request). settings.json-only for now,
+// no UI dropdown -- edit and restart X-Plane to try a different model.
+std::string phrasing_model();
+void set_phrasing_model(const std::string &v);
+
 // SimBrief pilot ID (numeric, 0 = not configured).
 int simbrief_pilot_id();
 void set_simbrief_pilot_id(int id);

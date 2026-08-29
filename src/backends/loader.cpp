@@ -576,10 +576,16 @@ void load_mistral_backends() {
 // Keychain entry as backend_mode=="mistral"/"local_stt_mistral"; a
 // Local-mode user turning this on needs to have pasted a Mistral key
 // even though nothing else about their setup touches the network.
-// Uses a tighter timeout than the intent-classification MistralLm
-// instance -- phrasing has an instant, always-correct fallback (the
-// deterministic template text), so it should fail fast rather than
-// leave the pilot waiting on the default 30s LM timeout.
+// Uses settings::phrasing_model() -- deliberately NOT mistral_lm_model()
+// (the intent-classification model) -- since Mistral access is gated
+// per-model by subscription tier and /v1/models listing a model does
+// not mean the account's tier can actually call it (confirmed in
+// testing: mistral-large-latest listed but 403'd "not available in
+// your subscription tier" on an actual request). Uses a tighter
+// timeout than the intent-classification MistralLm instance --
+// phrasing has an instant, always-correct fallback (the deterministic
+// template text), so it should fail fast rather than leave the pilot
+// waiting on the default 30s LM timeout.
 void load_phrasing_backend() {
   if (!settings::phrasing_enabled())
     return;
@@ -592,7 +598,7 @@ void load_phrasing_backend() {
         "Open Settings to paste a Mistral key.");
     return;
   }
-  auto lm = std::make_unique<MistralLm>(api_key, settings::mistral_lm_model(),
+  auto lm = std::make_unique<MistralLm>(api_key, settings::phrasing_model(),
                                         MistralLm::kDefaultBaseUrl,
                                         /*timeout_secs=*/8);
   backends::register_phrasing_lm(std::move(lm));
@@ -600,7 +606,7 @@ void load_phrasing_backend() {
                "INITIAL_CALL_GROUND/TOWER/INBOUND replies will be "
                "naturally phrased when valid, deterministic template "
                "text otherwise.",
-               settings::mistral_lm_model().c_str());
+               settings::phrasing_model().c_str());
 }
 
 // Hybrid mode: local Whisper STT + Mistral LM + Mistral TTS.
