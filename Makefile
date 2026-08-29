@@ -5,7 +5,7 @@ OS := $(shell uname -s)
 
 # XPLANE_ROOT can be overridden: `make install XPLANE_ROOT=/path/to/xplane`
 ifeq ($(OS),Darwin)
-    XPLANE_ROOT ?= /Users/robertw/X-Plane 12
+    XPLANE_ROOT ?= $(HOME)/X-Plane 12
     PLUGIN_ARCH_DIR := mac_x64
     PLUGIN_DIR := $(XPLANE_ROOT)/Resources/plugins/xp_wellys_atc
 else
