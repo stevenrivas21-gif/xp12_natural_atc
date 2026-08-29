@@ -22,7 +22,7 @@
 
 #include "audio/i_audio_input.hpp"
 #include "audio/mic_permission.hpp"
-#include "persistence/settings.hpp"
+#include "persist/settings.hpp"
 
 #include <XPLMUtilities.h>
 

@@ -1,6 +1,6 @@
 /*
- * xp_wellys_atc - AI-powered ATC voice communication for X-Plane 12
- * Copyright (C) 2026 thWelly & Claude (Anthropic)
+ * Natural ATC for X-Plane 12
+ * Copyright (C) 2026 Steven Rivas
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -16,8 +16,21 @@
  * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
-#include <cstdlib>
-#include <ctime>
+#include "atc/radio.hpp"
+#include "atc/session.hpp"
+#include "audio/audio_player.hpp"
+#include "audio/audio_recorder.hpp"
+#include "audio/ptt_input.hpp"
+#include "core/dispatch.hpp"
+#include "core/logging.hpp"
+#include "core/paths.hpp"
+#include "net/mistral.hpp"
+#include "net/simbrief_client.hpp"
+#include "persist/settings.hpp"
+#include "sim/airspace_db.hpp"
+#include "sim/traffic_context.hpp"
+#include "sim/xplane_context.hpp"
+#include "ui/window.hpp"
 
 #include <XPLMDataAccess.h>
 #include <XPLMDisplay.h>
@@ -26,84 +39,53 @@
 #include <XPLMProcessing.h>
 #include <XPLMUtilities.h>
 
-#include "atc/atc_session.hpp"
-#include "atc/atc_state_machine.hpp"
-#include "atc/atc_templates.hpp"
-#include "atc/atis_generator.hpp"
-#include "atc/flight_phase.hpp"
-#include "atc/phraseology_hints.hpp"
-#include "atc/traffic_dialog.hpp"
-#include "audio/audio_player.hpp"
-#include "audio/audio_recorder.hpp"
-#include "audio/ptt_input.hpp"
-#include "backends/downloader.hpp"
-#include "backends/loader.hpp"
-#include "backends/manager.hpp"
-#include "core/logging.hpp"
-#include "core/xplane_context.hpp"
-#include "data/airport_vrps.hpp"
-#include "data/airspace_db.hpp"
-#include "data/openair_db.hpp"
-#include "data/traffic_context.hpp"
-#include "persistence/model_paths.hpp"
-#include "persistence/settings.hpp"
-#include "ui/atc_ui.hpp"
-#include "ui/ui_strings.hpp"
+#include <cstdio>
+#include <cstdlib>
+#include <ctime>
+#include <exception>
 
-static XPLMMenuID menu_id = nullptr;
-static int menu_container_idx = -1;
-static XPLMCommandRef cmd_atc_panel_ = nullptr;
+namespace {
 
-static void menu_handler(void *, void *item_ref) {
-  intptr_t idx = reinterpret_cast<intptr_t>(item_ref);
+XPLMMenuID menu_ = nullptr;
+XPLMCommandRef cmd_toggle_ = nullptr;
+XPLMFlightLoopID loop_ = nullptr;
+
+XPLMDataRef dr_atc_verbose_ = nullptr;
+XPLMDataRef dr_atc_show_hist_ = nullptr;
+
+int traffic_divider_ = 0;
+
+void menu_handler(void *, void *item) {
+  const intptr_t idx = reinterpret_cast<intptr_t>(item);
   if (idx == 0)
-    atc_ui::toggle();
+    ui::toggle();
   else if (idx == 1)
-    atc_ui::toggle_atc_panel();
+    ui::reset_position();
   else if (idx == 2)
-    atc_ui::reset_window_position();
+    atc::reset();
 }
 
-static int atc_panel_cmd_handler(XPLMCommandRef, XPLMCommandPhase phase,
-                                 void *) {
+int toggle_cmd(XPLMCommandRef, XPLMCommandPhase phase, void *) {
   if (phase == xplm_CommandBegin)
-    atc_ui::toggle_atc_panel();
+    ui::toggle();
   return 0;
 }
 
-static int atis_check_counter_ = 0;
-static int traffic_check_counter_ = 0;
-static float last_elapsed_ = 0.0f;
-
-static XPLMDataRef dr_atc_verbose_ = nullptr;
-static XPLMDataRef dr_atc_show_hist_ = nullptr;
-
-static float flight_loop_cb(float, float, int, void *) {
-  // Catch all exceptions inside the flight loop — X-Plane is C and
-  // any std::exception that propagates out is a guaranteed crash.
-  // Drain-callback-queue, ImGui draw paths inside atc_session::update
-  // and worker callbacks could all throw under unexpected error
-  // conditions; we'd rather log + skip a frame than terminate.
+float flight_loop(float, float, int, void *) {
+  // X-Plane is C. An exception escaping this callback terminates the
+  // process, so everything is caught here and the frame is skipped
+  // instead.
   try {
-    float now = XPLMGetElapsedTime();
-    float dt = (last_elapsed_ > 0.0f) ? (now - last_elapsed_) : (1.0f / 60.0f);
-    last_elapsed_ = now;
-
     xplane_context::update();
-    flight_phase::update(xplane_context::get(), dt);
-    // Check ATIS for updates ~1/s (every 60 frames)
-    if (++atis_check_counter_ % 60 == 0)
-      atis_generator::check_for_update(xplane_context::get());
-    // Refresh traffic snapshot at ~2 Hz (every 30 frames at 60 FPS).
-    // Reading 8 TCAS arrays + computing distance/bearing for up to 63
-    // slots is cheap, but doing it per-frame is wasted work — UI is
-    // gated behind debug_traffic and the engine doesn't consume the
-    // snapshot at frame rate.
-    if (++traffic_check_counter_ % 30 == 0)
+    atc::observe(xplane_context::get());
+
+    // The TCAS arrays are cheap to read but there is no reason to do it
+    // every frame; twice a second is well ahead of anything that uses it.
+    if (++traffic_divider_ % 30 == 0)
       traffic_context::update();
-    ptt_input::update();
-    backends::drain_callback_queue();
-    atc_session::update();
+
+    dispatch::drain();
+    atc::radio::update();
 
     if (settings::disable_default_atc()) {
       if (dr_atc_verbose_ && XPLMGetDatai(dr_atc_verbose_) != 0)
@@ -112,159 +94,113 @@ static float flight_loop_cb(float, float, int, void *) {
         XPLMSetDatai(dr_atc_show_hist_, 0);
     }
   } catch (const std::exception &e) {
-    logging::error("flight_loop_cb threw: %s", e.what());
+    logging::error("flight loop threw: %s", e.what());
   } catch (...) {
-    logging::error("flight_loop_cb threw an unknown exception");
+    logging::error("flight loop threw an unknown exception");
   }
-
-  return -1.0f; // called every frame
+  return -1.0f;
 }
 
+} // namespace
+
 PLUGIN_API int XPluginStart(char *name, char *sig, char *desc) {
-  // Required for X-Plane installs on external volumes — without it the SDK
-  // returns HFS paths that lose the /Volumes/<name>/ mount prefix when
-  // naively converted to POSIX, causing all file I/O to fail.
+  // Required before any path is read from the SDK; without it an X-Plane
+  // installed on an external volume hands back HFS paths that lose the
+  // mount prefix and every file open fails.
   XPLMEnableFeature("XPLM_USE_NATIVE_PATHS", 1);
 
-#ifdef XP_WELLYS_ATC_VERSION
-  std::snprintf(name, 256, "Welly's ATC v%s", XP_WELLYS_ATC_VERSION);
+#ifdef NATURAL_ATC_VERSION
+  std::snprintf(name, 256, "Natural ATC %s", NATURAL_ATC_VERSION);
 #else
-  std::snprintf(name, 256, "Welly's ATC");
+  std::snprintf(name, 256, "Natural ATC");
 #endif
-  std::snprintf(sig, 256, "ch.thWelly.wellys_atc");
-  std::snprintf(desc, 256, "AI-powered ATC voice communication for VFR");
+  std::snprintf(sig, 256, "com.stevenrivas.natural_atc");
+  std::snprintf(desc, 256,
+                "A conversational AI air traffic controller for X-Plane 12");
 
   logging::set_sink(&XPLMDebugString);
-  logging::info("Plugin started");
+  logging::info("starting");
 
-  // Seed the PRNG used by probability-gated ATC choices (SID direct-to,
-  // STAR direct-to, target-fix selection). Without seeding, std::rand()
-  // uses the default seed 1 every launch, so std::rand()%5 returns the
-  // same value on every process boot — the 20% "gate" then fires either
-  // 100% or 0% of the time (deterministic per launch), never actually
-  // randomising the flow. Seed from wall-clock time so successive
-  // launches vary.
   std::srand(static_cast<unsigned>(std::time(nullptr)));
 
+  paths::init();
   settings::init();
-  atc_templates::init();
-  phraseology_hints::init();
-  ui_strings::init();
-  airport_vrps::init();
-  {
-    char raw[2048] = {};
-    XPLMGetSystemPath(raw);
-    std::string sys(raw);
-#if defined(__APPLE__)
-    if (sys.find(':') != std::string::npos &&
-        sys.find('/') == std::string::npos) {
-      auto colon = sys.find(':');
-      std::string posix = sys.substr(colon + 1);
-      for (char &c : posix)
-        if (c == ':')
-          c = '/';
-      sys = "/" + posix;
-    }
-#endif
-    // Ensure exactly one trailing separator. XPLMGetSystemPath returns a
-    // trailing backslash on Windows (native paths), a slash on mac/Linux;
-    // accept either so we don't produce a "\/" double separator.
-    if (!sys.empty() && sys.back() != '/' && sys.back() != '\\')
-      sys += '/';
-    airspace_db::init(sys + "Custom Data/1200 atc data/Earth nav data/atc.dat");
-    openair_db::init(sys + "Custom Data/airspaces/airspace.txt");
-  }
+  dispatch::init();
+  net::mistral::refresh_credentials();
+
+  airspace_db::init(paths::atc_dat());
   xplane_context::init();
   traffic_context::init();
-  flight_phase::init();
-  atis_generator::init();
   audio_recorder::init();
   audio_player::init();
-  backends::init();
-  // Resolve <plugin>/Resources/{models,espeak-ng-data} paths once.
-  // Both the loader (model SHA256 + backend instantiation) and the
-  // downloader (P5) read these. Initialised before the loader since
-  // the loader walks models_dir() on startup.
-  model_paths::init();
-  atc_state_machine::init();
-  traffic_dialog::init();
-  atc_ui::init();
+  ui::init();
 
-  // DataRefs for silencing X-Plane's default ATC
   dr_atc_verbose_ = XPLMFindDataRef("sim/atc/atc_verbose");
   dr_atc_show_hist_ = XPLMFindDataRef("sim/atc/atc_show_hist");
 
-  // Flight loop
-  XPLMCreateFlightLoop_t loop_params{};
-  loop_params.structSize = sizeof(loop_params);
-  loop_params.phase = xplm_FlightLoop_Phase_AfterFlightModel;
-  loop_params.callbackFunc = flight_loop_cb;
-  XPLMFlightLoopID loop_id = XPLMCreateFlightLoop(&loop_params);
-  XPLMScheduleFlightLoop(loop_id, -1.0f, true);
+  XPLMCreateFlightLoop_t loop{};
+  loop.structSize = sizeof(loop);
+  loop.phase = xplm_FlightLoop_Phase_AfterFlightModel;
+  loop.callbackFunc = flight_loop;
+  loop_ = XPLMCreateFlightLoop(&loop);
+  XPLMScheduleFlightLoop(loop_, -1.0f, true);
 
-  // ATC Panel command (bindable via X-Plane keyboard/joystick settings)
-  cmd_atc_panel_ =
-      XPLMCreateCommand("xp_wellys_atc/atc_panel", "Toggle ATC Commands Panel");
-  XPLMRegisterCommandHandler(cmd_atc_panel_, atc_panel_cmd_handler, 1, nullptr);
+  cmd_toggle_ = XPLMCreateCommand("natural_atc/toggle_window",
+                                  "Natural ATC: Show or hide the window");
+  XPLMRegisterCommandHandler(cmd_toggle_, toggle_cmd, 1, nullptr);
 
-  // Menu
-  menu_container_idx =
-      XPLMAppendMenuItem(XPLMFindPluginsMenu(), "Welly's ATC", nullptr, 0);
-  menu_id = XPLMCreateMenu("Welly's ATC", XPLMFindPluginsMenu(),
-                           menu_container_idx, menu_handler, nullptr);
-  XPLMAppendMenuItem(menu_id, "Open / Close", nullptr, 0);
+  const int container =
+      XPLMAppendMenuItem(XPLMFindPluginsMenu(), "Natural ATC", nullptr, 0);
+  menu_ = XPLMCreateMenu("Natural ATC", XPLMFindPluginsMenu(), container,
+                         menu_handler, nullptr);
   // NOLINTBEGIN(performance-no-int-to-ptr)
-  XPLMAppendMenuItem(menu_id, "ATC Commands",
+  XPLMAppendMenuItem(menu_, "Open / Close", nullptr, 0);
+  XPLMAppendMenuItem(menu_, "Reset Window Position",
                      reinterpret_cast<void *>(uintptr_t{1}), 0);
-  XPLMAppendMenuItem(menu_id, "Reset Window Position",
+  XPLMAppendMenuItem(menu_, "New Flight (forget everything)",
                      reinterpret_cast<void *>(uintptr_t{2}), 0);
   // NOLINTEND(performance-no-int-to-ptr)
 
+  logging::info("started");
   return 1;
 }
 
 PLUGIN_API void XPluginStop() {
-  if (menu_id) {
-    XPLMDestroyMenu(menu_id);
-    menu_id = nullptr;
+  if (menu_) {
+    XPLMDestroyMenu(menu_);
+    menu_ = nullptr;
+  }
+  if (cmd_toggle_) {
+    XPLMUnregisterCommandHandler(cmd_toggle_, toggle_cmd, 1, nullptr);
+    cmd_toggle_ = nullptr;
+  }
+  if (loop_) {
+    XPLMDestroyFlightLoop(loop_);
+    loop_ = nullptr;
   }
 
-  atc_ui::stop();
-  atc_state_machine::stop();
-  traffic_dialog::stop();
-  // backends::stop() joins worker threads + drops registered backends.
-  // Must run before audio_player::stop() so an in-flight TTS callback
-  // does not hand a buffer to a torn-down audio path.
-  backends::stop();
+  ui::stop();
+  // Workers are joined before anything a queued callback could touch is
+  // torn down.
+  dispatch::stop();
   audio_player::stop();
   audio_recorder::stop();
-  atis_generator::stop();
-  flight_phase::stop();
   traffic_context::stop();
   xplane_context::stop();
   airspace_db::stop();
-  openair_db::stop();
-  airport_vrps::stop();
-  ui_strings::stop();
-  phraseology_hints::stop();
-  atc_templates::stop();
   settings::stop();
 
-  logging::info("Plugin stopped");
+  logging::info("stopped");
 }
 
 PLUGIN_API int XPluginEnable() {
   try {
     ptt_input::init();
-    atc_session::init();
-    // Kick off the verification + load worker. SHA256 of the 2 GB
-    // llama model takes a few seconds on M1; running this in the
-    // foreground would freeze the X-Plane main thread, so the loader
-    // runs on its own std::thread and writes status into a struct the
-    // UI snapshots each frame. PTT is gated by `Status::all_ready()`,
-    // so the user sees a "models not loaded" message until the worker
-    // succeeds.
-    backends::loader::start();
+    atc::radio::init();
+    // A flight plan the user already generated should be on the
+    // controller's desk without them having to ask for it.
+    if (settings::simbrief_pilot_id() != 0)
+      simbrief_client::fetch_async(settings::simbrief_pilot_id());
     return 1;
   } catch (const std::exception &e) {
     logging::error("XPluginEnable threw: %s", e.what());
@@ -277,15 +213,7 @@ PLUGIN_API int XPluginEnable() {
 
 PLUGIN_API void XPluginDisable() {
   ptt_input::stop();
-  atc_session::stop();
-  // Stop downloader first — its worker may call loader::start()
-  // when a download finishes; doing it the other way round risks
-  // re-spawning the loader thread between loader::stop() and the
-  // downloader's last enqueue.
-  backends::downloader::stop();
-  // Joins the verification / load worker before the .xpl unloads —
-  // matches the no-threads-survive-XPluginDisable rule.
-  backends::loader::stop();
+  atc::radio::stop();
 }
 
 PLUGIN_API void XPluginReceiveMessage(XPLMPluginID, int, void *) {}
