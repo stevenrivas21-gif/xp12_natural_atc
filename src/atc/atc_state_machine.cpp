@@ -1038,6 +1038,8 @@ ATCResponse process(const intent_parser::PilotMessage &msg_in,
   resp.text = atc_templates::fill(tmpl.response_template, vars);
   resp.next_state = state_from_name(tmpl.next_state);
   resp.requires_readback = tmpl.requires_readback;
+  resp.facts = atc_templates::ClearanceFacts{intent_key, state_str, vars,
+                                             resp.text, tmpl.requires_readback};
 
   // Phase-4: per-flow sequencing overlay. The Pattern side owns the
   // "number N to land, follow X on Y" / "continue approach, traffic on

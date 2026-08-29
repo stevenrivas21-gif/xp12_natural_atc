@@ -31,6 +31,43 @@ struct TemplateEntry {
   bool requires_readback = false;
 };
 
+// M0 groundwork for the LLM-phrasing redesign (see CLAUDE.md's Response
+// Phrasing section). Captures the exact deterministic inputs and output of
+// one template-driven response, alongside the text itself, so a future
+// phrasing stage (M1+) can validate its own output against the facts that
+// actually went into the response -- never against a re-derivation of them,
+// and never against the phrased text alone.
+//
+// Populated ONLY at the successful template-lookup call sites (the main
+// atc_state_machine::process() render, and pattern_flow's landing-sequence
+// overlay) -- never by the precondition-guard / rejection / correction
+// paths that return early with a hand-built resp.text. An empty
+// ClearanceFacts (see empty()) is therefore itself a meaningful signal:
+// "this response is a correction/rejection, not a candidate for phrasing."
+// Nothing reads this struct yet as of M0 -- it is inert groundwork.
+struct ClearanceFacts {
+  // The exact intent key looked up (e.g. "INITIAL_CALL_GROUND").
+  std::string intent_key;
+  // The exact state key atc_templates::lookup() was called with (e.g.
+  // "TOWER_CONTACT", "Pattern/LANDING_CLEARED", "IFR/TOWER_CONTACT").
+  std::string state_key;
+  // The exact vars map passed to fill() -- canonical, digit-form values
+  // (e.g. vars["runway"] == "22L", vars["altitude_ft"] == "3500"). This is
+  // the ground truth a future phrasing validator checks its own output
+  // against; it must never be re-derived from rendered prose.
+  std::map<std::string, std::string> vars;
+  // fill(tmpl.response_template, vars) at the moment of capture -- the
+  // guaranteed-correct fallback text when phrasing is disabled,
+  // unavailable, or fails validation.
+  std::string deterministic_text;
+  // Mirrors TemplateEntry::requires_readback at the moment of lookup.
+  bool requires_readback = false;
+
+  bool empty() const {
+    return intent_key.empty() && deterministic_text.empty();
+  }
+};
+
 void init();
 void stop();
 void reload();

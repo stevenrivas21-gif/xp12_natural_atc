@@ -19,6 +19,7 @@
 #ifndef ATC_STATE_MACHINE_HPP
 #define ATC_STATE_MACHINE_HPP
 
+#include "atc/atc_templates.hpp"
 #include "atc/flight_phase.hpp"
 #include "atc/intent_parser.hpp"
 #include "core/xplane_context.hpp"
@@ -74,6 +75,11 @@ struct ATCResponse {
   std::string text;
   ATCState next_state = ATCState::IDLE;
   bool requires_readback = false;
+  // M0 groundwork for the LLM-phrasing redesign: empty (facts.empty())
+  // unless this response came from a successful template lookup. See
+  // atc_templates::ClearanceFacts for why an empty value is itself a
+  // meaningful "do not phrase this" signal.
+  atc_templates::ClearanceFacts facts;
 };
 
 // Bounded log of past ATC states. Pushed every time the state machine

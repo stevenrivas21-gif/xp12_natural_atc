@@ -133,6 +133,13 @@ void render_overlay(const std::string &template_key,
   if (tmpl.response_template.empty())
     return;
   resp.text = atc_templates::fill(tmpl.response_template, vars);
+  // requires_readback intentionally mirrors resp.requires_readback (set by
+  // the main pipeline before this overlay ran), NOT tmpl.requires_readback --
+  // this overlay only ever rewrites resp.text, never resp.requires_readback,
+  // so the main pipeline's value remains the one actually enforced.
+  resp.facts = atc_templates::ClearanceFacts{
+      template_key, "Pattern/LANDING_CLEARED", vars, resp.text,
+      resp.requires_readback};
 }
 
 } // namespace
